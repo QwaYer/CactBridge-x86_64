@@ -14,6 +14,7 @@ NVMe
 Virtio-net
 Yukon
 Intel-HDA
+Intel-GPU
 EXT4
 FAT32
 USB-storage

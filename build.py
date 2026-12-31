@@ -379,13 +379,18 @@ def run_ninja(target=None, cwd=None, setup_cross=None, opts=None):
     print(f"  {name}...")
     build_dir = os.path.join(cwd or ".", "build-meson")
     opt_args = [f"-D{k}={v}" for k, v in (opts or {}).items()]
-    if not os.path.isfile(os.path.join(build_dir, "build.ninja")):
-        cmd = ["meson", "setup", build_dir]
-        if setup_cross:
-            cmd += ["--cross-file", setup_cross]
-        subprocess.check_call(cmd + opt_args, cwd=cwd)
-    elif opt_args:
-        subprocess.check_call(["meson", "configure", build_dir] + opt_args, cwd=cwd)
+    # Reconfigure with `setup --reconfigure`, never `meson configure`: a Meson
+    # upgrade makes every existing build-meson/ stale, and `meson configure`
+    # then refuses ("generated with Meson X, incompatible with Y") instead of
+    # regenerating.  --reconfigure reuses the stored options and cross file, so
+    # it absorbs both an option change and a version bump.
+    cmd = ["meson", "setup"]
+    if os.path.isfile(os.path.join(build_dir, "build.ninja")):
+        cmd.append("--reconfigure")
+    cmd.append(build_dir)
+    if setup_cross:
+        cmd += ["--cross-file", setup_cross]
+    subprocess.check_call(cmd + opt_args, cwd=cwd)
     cmd = ["ninja", "-C", build_dir]
     if target:
         cmd.append(target)
@@ -461,6 +466,11 @@ def build_deps(variant):
             "LR_SBIN": os.path.join(repo_dir, "lib", "sbin"),
         })
     else:
+        # The graphics libraries (Mesa frontends + libgallium/libLLVM/libc++)
+        # have to be in LocalRepo/lib before the userland builds: egltest links
+        # libEGL/libGLESv2 from there.  LocalRepo's `libs` stages clibc and the
+        # library ports only (no userland), so running it standalone first is safe.
+        run_ninja("libs", cwd=repo_dir, opts={"cactlib_dir": libc})
         run_ninja("stage", cwd=userbins,
                   setup_cross="cross/x86_64-cact-clang.ini",
                   opts={"cactlib": libc,
@@ -536,6 +546,7 @@ ENV_PROJECTS = [
     "Cactsole-x86_64", "Cgoct-x86_64", "Cgoct-gui-x86_64",
     "CactUserBins-x86_64", "CactXfbdev-x86_64", "Cact-install-x86_64",
     "CactZlib-x86_64", "CactDrm-x86_64", "CactFFI-x86_64", "CactWayland-x86_64",
+    "CactLibcxx-x86_64", "CactLlvm-x86_64", "CactMesa3D-x86_64",
     "LocalRepoCactOS-x86_64", "AHCI-for-Cact-x86_64", "NVMe-for-Cact-x86_64",
     "Virtio-net-for-Cact-x86_64", "Yukon-for-Cact-x86_64",
     "Intel-HDA-for-Cact-x86_64", "Intel-GPU-for-Cact-x86_64",
@@ -552,6 +563,12 @@ def _clean_project(d):
     few legacy trees that still have one."""
     build_dir = os.path.join(d, "build-meson")
     if os.path.isfile(os.path.join(build_dir, "build.ninja")):
+        # `ninja clean` regenerates the manifest first, so a stale build-meson/
+        # (Meson upgraded under it) aborts before it cleans anything; reconfigure
+        # it exactly as run_ninja() does, then clean.
+        subprocess.check_call(["meson", "setup", "--reconfigure", build_dir],
+                              cwd=d, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
         subprocess.check_call(["ninja", "-C", build_dir, "clean"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True

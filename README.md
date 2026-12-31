@@ -64,12 +64,17 @@ meson setup CactLibc-x86_64/build-meson --cross-file CactLibc-x86_64/cross/x86_6
 ninja -C CactLibc-x86_64/build-meson              # clibc.so / ld.so / start.o
 ninja -C Cactsole-x86_64/build-meson              # shell
 ninja -C Cgoct-x86_64/build-meson                 # init / supervisor
+ninja -C LocalRepoCactOS-x86_64/build-meson libs  # stage EGL and GLESv2 before linking egltest
 ninja -C CactUserBins-x86_64/build-meson stage    # fills LocalRepo lib/bin, lib/sbin
 ninja -C LocalRepoCactOS-x86_64/build-meson stage # packs localbinrepo.img (modules + userland)
 ninja -C Network-for-Cact-x86_64/build-meson netdrvrepo # netdrvrepo.tar.zst (network modules)
 ninja -C CactKernel-x86_64/build-meson            # build-meson/kernel.bin
 python3 build.py --non-gui-iso                    # assemble the ISO via grub-mkrescue
 ```
+
+If Ninja reports `meson-internal__libs`, rerun the `libs` command above from
+the parent directory. The first `FAILED` line identifies the failing port or
+target. The final `meson-internal__libs` line reports the combined result.
 
 **Standalone `build.py`**
 
